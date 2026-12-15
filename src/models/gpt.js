@@ -131,6 +131,8 @@ export class GPT {
     }
 
     async sendVisionRequest(messages, systemMessage, imageBuffer) {
+        if (this.url)
+            return this.sendChatVisionRequest(messages, systemMessage, imageBuffer);
         const imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -144,6 +146,32 @@ export class GPT {
         });
         
         return this.sendRequest(imageMessages, systemMessage);
+    }
+
+    // Vision over chat.completions (custom "OpenAI-compatible" URLs). sendRequest cannot carry an image there:
+    // it appends the stop sequence to every message's content, which turns an array content into a string,
+    // and the image part has to be {type: 'image_url'} rather than the Responses API's 'input_image'.
+    async sendChatVisionRequest(messages, systemMessage, imageBuffer) {
+        const model = this.model_name || "gpt-5.4-mini";
+        const chat = strictFormat([{ role: 'system', content: systemMessage }].concat(messages));
+        chat.push({
+            role: 'user',
+            content: [
+                { type: 'text', text: systemMessage },
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imageBuffer.toString('base64')}` } }
+            ]
+        });
+        try {
+            console.log('Awaiting openai vision response from model', model);
+            const t0 = Date.now();
+            const completion = await this.openai.chat.completions.create({ model, messages: chat, ...(this.params || {}) });
+            logUsage(model, completion.usage, Date.now() - t0);
+            console.log('Received.');
+            return completion.choices[0].message.content;
+        } catch (err) {
+            console.log(err);
+            return 'Vision request failed: ' + (err.message || err);
+        }
     }
 
     async embed(text) {
