@@ -214,6 +214,11 @@ export class Agent {
         if (init_message) {
             await this.handleMessage('system', init_message, 2);
         }
+        // init_goal: start self-prompting toward a fixed goal on spawn, exactly as !goal would, so the bot works
+        // autonomously from the start instead of depending on the model choosing to call !goal. Off when empty.
+        if (settings.init_goal && !this.self_prompter.isActive()) {
+            this.self_prompter.start(settings.init_goal);
+        }
         // with no message it says nothing, and waits to be spoken to
     }
 

@@ -28,6 +28,7 @@ const settings = {
 
     "load_memory": false, // load memory from previous session
     "init_message": "Respond with hello world and your name", // sends to all on spawn
+    "init_goal": "", // if set, start self-prompting toward this goal on spawn, as if the bot ran !goal. "" = off
     "only_chat_with": [], // users that the bots listen to and send general messages to. if empty it will chat publicly
 
     "speak": false,

@@ -41,6 +41,11 @@
         "description": "The initial message to send to the bot",
         "default": "Respond with hello world and your name"
     },
+    "init_goal": {
+        "type": "string",
+        "description": "If set, start self-prompting toward this goal on spawn, as if the bot had run !goal. Empty: off",
+        "default": ""
+    },
     "only_chat_with": {
         "type": "array",
         "description": "List of agents to only chat with. If empty, the bot will chat publicly",
