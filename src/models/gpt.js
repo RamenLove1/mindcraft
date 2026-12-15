@@ -4,12 +4,13 @@ import { strictFormat } from '../utils/text.js';
 import { appendFileSync } from 'fs';
 
 // Append one JSON line per chat request to $USAGE_LOG (if set), for token / cost accounting.
-function logUsage(model, usage, ms) {
+function logUsage(model, usage, ms, served_model) {
     const path = process.env.USAGE_LOG;
     if (!path || !usage) return;
     const line = {
         t: new Date().toISOString(),
         model,
+        served_model: served_model ?? null, // the exact version the endpoint used (e.g. gpt-6-luna-2026-09-22)
         prompt: usage.prompt_tokens,
         cached: usage.prompt_tokens_details?.cached_tokens ?? 0,
         completion: usage.completion_tokens,
@@ -86,7 +87,7 @@ export class GPT {
                 }
                 const t0 = Date.now();
                 let completion = await this.openai.chat.completions.create(pack);
-                logUsage(model, completion.usage, Date.now() - t0);
+                logUsage(model, completion.usage, Date.now() - t0, completion.model);
                 if (completion.choices[0].finish_reason == 'length')
                     throw new Error('Context length exceeded');
                 console.log('Received.');
@@ -165,7 +166,7 @@ export class GPT {
             console.log('Awaiting openai vision response from model', model);
             const t0 = Date.now();
             const completion = await this.openai.chat.completions.create({ model, messages: chat, ...(this.params || {}) });
-            logUsage(model, completion.usage, Date.now() - t0);
+            logUsage(model, completion.usage, Date.now() - t0, completion.model);
             console.log('Received.');
             return completion.choices[0].message.content;
         } catch (err) {
