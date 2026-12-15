@@ -1,17 +1,43 @@
 import OpenAIApi from 'openai';
 import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
+import { appendFileSync } from 'fs';
+
+// Append one JSON line per chat request to $USAGE_LOG (if set), for token / cost accounting.
+function logUsage(model, usage, ms) {
+    const path = process.env.USAGE_LOG;
+    if (!path || !usage) return;
+    const line = {
+        t: new Date().toISOString(),
+        model,
+        prompt: usage.prompt_tokens,
+        cached: usage.prompt_tokens_details?.cached_tokens ?? 0,
+        completion: usage.completion_tokens,
+        reasoning: usage.completion_tokens_details?.reasoning_tokens ?? 0,
+        ms,
+    };
+    try { appendFileSync(path, JSON.stringify(line) + '\n'); } catch (e) { console.warn('usage log failed:', e.message); }
+}
 
 export class GPT {
     static prefix = 'openai';
     constructor(model_name, url, params) {
         // params.api_key_env: name of the env var / keys.json entry holding this model's key,
         // for gateways that issue one key per model. Not sent to the API.
+        // params.base_url_env: read the endpoint URL from an env var instead of committing it.
         let key_name = 'OPENAI_API_KEY';
-        if (params?.api_key_env) {
-            key_name = params.api_key_env;
+        if (params?.api_key_env || params?.base_url_env) {
             params = { ...params };
-            delete params.api_key_env;
+            if (params.api_key_env) {
+                key_name = params.api_key_env;
+                delete params.api_key_env;
+            }
+            if (params.base_url_env) {
+                url = process.env[params.base_url_env];
+                if (!url)
+                    throw new Error(`Env var "${params.base_url_env}" (base_url_env) is not set!`);
+                delete params.base_url_env;
+            }
         }
         this.model_name = model_name;
         this.params = params;
@@ -58,7 +84,9 @@ export class GPT {
                 if (rejects_stop) {
                     delete pack.stop;
                 }
+                const t0 = Date.now();
                 let completion = await this.openai.chat.completions.create(pack);
+                logUsage(model, completion.usage, Date.now() - t0);
                 if (completion.choices[0].finish_reason == 'length')
                     throw new Error('Context length exceeded');
                 console.log('Received.');

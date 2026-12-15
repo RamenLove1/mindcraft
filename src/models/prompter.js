@@ -61,14 +61,19 @@ export class Prompter {
 
         
         let embedding_model_profile = null;
-        if (this.profile.embedding) {
+        const no_embedding = this.profile.embedding === 'none' || this.profile.embedding?.api === 'none';
+        if (this.profile.embedding && !no_embedding) {
             try {
                 embedding_model_profile = selectAPI(this.profile.embedding);
             } catch (e) {
                 embedding_model_profile = null;
             }
         }
-        if (embedding_model_profile) {
+        if (no_embedding) {
+            // "embedding": "none" -> examples and skill docs fall back to word-overlap ranking
+            this.embedding_model = null;
+        }
+        else if (embedding_model_profile) {
             this.embedding_model = createModel(embedding_model_profile);
         }
         else {
