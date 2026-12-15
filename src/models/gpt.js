@@ -3,6 +3,16 @@ import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
 import { appendFileSync } from 'fs';
 
+// A prompt template may put this marker after its fixed part (the part that is the same on every call). On
+// chat.completions the fixed part is then sent as its own system message, so the endpoint's prompt cache can reuse
+// it (it is reused only up to a message boundary). Without the marker, messages are built exactly as before.
+export const CACHE_BREAK = '<<<CACHE_BREAK>>>';
+function splitAtCacheBreak(systemMessage) {
+    const i = systemMessage.indexOf(CACHE_BREAK);
+    if (i < 0) return [null, systemMessage];
+    return [systemMessage.slice(0, i).trimEnd(), systemMessage.slice(i + CACHE_BREAK.length).trimStart()];
+}
+
 // Append one JSON line per chat request to $USAGE_LOG (if set), for token / cost accounting.
 function logUsage(model, usage, ms, served_model) {
     const path = process.env.USAGE_LOG;
@@ -71,8 +81,11 @@ export class GPT {
             // if a custom URL is set, use chat.completions
             // because custom "OpenAI-compatible" endpoints likely do not have responses endpoint
             if (this.url) {
-                let messages = [{'role': 'system', 'content': systemMessage}].concat(turns);
+                const [fixed, rest] = splitAtCacheBreak(systemMessage);
+                let messages = [{'role': 'system', 'content': rest}].concat(turns);
                 messages = strictFormat(messages);
+                if (fixed)
+                    messages.unshift({ role: 'system', content: fixed });
                 const pack = {
                     model: model,
                     messages,
@@ -106,7 +119,7 @@ export class GPT {
                 });
                 const response = await this.openai.responses.create({
                     model: model,
-                    instructions: systemMessage,
+                    instructions: systemMessage.replace(CACHE_BREAK, ''),
                     input: messages,
                     ...(this.params || {})
                 });
@@ -154,7 +167,10 @@ export class GPT {
     // and the image part has to be {type: 'image_url'} rather than the Responses API's 'input_image'.
     async sendChatVisionRequest(messages, systemMessage, imageBuffer) {
         const model = this.model_name || "gpt-5.4-mini";
-        const chat = strictFormat([{ role: 'system', content: systemMessage }].concat(messages));
+        const [fixed, rest] = splitAtCacheBreak(systemMessage);
+        const chat = strictFormat([{ role: 'system', content: rest }].concat(messages));
+        if (fixed)
+            chat.unshift({ role: 'system', content: fixed });
         chat.push({
             role: 'user',
             content: [
