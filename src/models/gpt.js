@@ -5,6 +5,14 @@ import { strictFormat } from '../utils/text.js';
 export class GPT {
     static prefix = 'openai';
     constructor(model_name, url, params) {
+        // params.api_key_env: name of the env var / keys.json entry holding this model's key,
+        // for gateways that issue one key per model. Not sent to the API.
+        let key_name = 'OPENAI_API_KEY';
+        if (params?.api_key_env) {
+            key_name = params.api_key_env;
+            params = { ...params };
+            delete params.api_key_env;
+        }
         this.model_name = model_name;
         this.params = params;
         this.url = url; // store so that we know whether a custom URL has been set
@@ -16,7 +24,7 @@ export class GPT {
         if (hasKey('OPENAI_ORG_ID'))
             config.organization = getKey('OPENAI_ORG_ID');
 
-        config.apiKey = getKey('OPENAI_API_KEY');
+        config.apiKey = getKey(key_name);
 
         this.openai = new OpenAIApi(config);
     }
@@ -44,14 +52,21 @@ export class GPT {
                     stop: stop_seq,
                     ...(this.params || {})
                 };
-                if (model.includes('o1') || model.includes('o3') || model.includes('5')) {
+                // Reasoning models (o-series, gpt-5 and later, e.g. gpt-6-luna / gpt-6.1-sol)
+                // reject 'stop' with a 400, so cut at stop_seq client-side instead.
+                const rejects_stop = /^(o\d|gpt-([5-9]|\d{2}))/.test(model) || model.includes('5');
+                if (rejects_stop) {
                     delete pack.stop;
                 }
                 let completion = await this.openai.chat.completions.create(pack);
                 if (completion.choices[0].finish_reason == 'length')
-                    throw new Error('Context length exceeded'); 
+                    throw new Error('Context length exceeded');
                 console.log('Received.');
                 res = completion.choices[0].message.content;
+                if (rejects_stop && res) {
+                    const stop_seq_index = res.indexOf(stop_seq);
+                    res = stop_seq_index !== -1 ? res.slice(0, stop_seq_index) : res;
+                }
             } 
             // otherwise, use responses
             else {
