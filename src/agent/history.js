@@ -36,7 +36,7 @@ export class History {
 
     async summarizeMemories(turns) {
         console.log("Storing memories...");
-        const new_memory = await this.agent.prompter.promptMemSaving(turns);
+        const new_memory = await this.agent.prompter.promptMemSaving(turns.map(({ role, content }) => ({ role, content })));
         if (!new_memory || new_memory.trim().length === 0) {
             console.warn('Memory summary came back empty, keeping the old memory.');
             return;
@@ -89,12 +89,34 @@ export class History {
 
     async compact() {
         if (this.turns.length < this.max_messages) return;
+        if (this.agent.prompter.profile?.memory_summary_async) {
+            this.compactInBackground();
+            return;
+        }
         let chunk = this.turns.splice(0, this.summary_chunk_size);
         while (this.turns.length > 0 && this.turns[0].role === 'assistant')
             chunk.push(this.turns.shift()); // remove until turns starts with system/user message
 
-        await this.summarizeMemories(chunk.map(({ role, content }) => ({ role, content })));
+        await this.summarizeMemories(chunk);
         await this.appendFullHistory(chunk);
+    }
+
+    // profile "memory_summary_async": the bot does not wait for the summary. The oldest turns stay in the history
+    // (which grows past max_messages meanwhile) until their summary is in, and then exactly those are taken out
+    compactInBackground() {
+        if (this.background_compaction) return;
+        let n = Math.min(this.summary_chunk_size, this.turns.length);
+        while (n < this.turns.length && this.turns[n].role === 'assistant')
+            n++; // so that the turns left start with a system/user message
+        const chunk = this.turns.slice(0, n);
+        console.log(`Summarizing ${chunk.length} turns in the background...`);
+        this.background_compaction = (async () => {
+            await this.summarizeMemories(chunk);
+            const summarized = new Set(chunk);
+            this.turns = this.turns.filter(turn => !summarized.has(turn));
+            await this.appendFullHistory(chunk);
+        })().catch(err => console.error('Error compacting history in the background:', err))
+            .finally(() => { this.background_compaction = null; });
     }
 
     async save() {
