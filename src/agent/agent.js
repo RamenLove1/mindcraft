@@ -9,6 +9,7 @@ import { installReflexes } from './reflexes.js';
 import { containsLegacyCommand, parseLegacyCommand, parseCommandBlock, formatCommand, commandExists, executeCommand, isAction, blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { SelfPrompter } from './self_prompter.js';
+import { Planner, PLANNER_SOURCE } from './planner.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
@@ -58,6 +59,8 @@ export class Agent {
         this.history = new History(this);
         this.coder = new Coder(this);
         this.self_prompter = new SelfPrompter(this);
+        // profile "planner": a second model gives this one its goals (planner.js). Without it, null
+        this.planner = this.prompter.profile.planner ? new Planner(this, this.prompter.profile.planner) : null;
         await this.prompter.initExamples();
 
         let save_data = null;
@@ -216,7 +219,11 @@ export class Agent {
         }
         // init_goal: start self-prompting toward a fixed goal on spawn, exactly as !goal would, so the bot works
         // autonomously from the start instead of depending on the model choosing to call !goal. Off when empty.
-        if (settings.init_goal && !this.self_prompter.isActive()) {
+        // With a planner, the goal goes to the planner, which gives the bot its first subgoal.
+        if (settings.init_goal && this.planner) {
+            this.planner.setGoal(settings.init_goal, 'init');
+        }
+        else if (settings.init_goal && !this.self_prompter.isActive()) {
             this.self_prompter.start(settings.init_goal);
         }
         // with no message it says nothing, and waits to be spoken to
@@ -339,7 +346,10 @@ export class Agent {
 
                 this.routeResponse(source, pre_message, command);
 
-                let execute_res = await executeCommand(this, command);
+                // with a planner, the planner sets the goals: the bot's own goal command is refused
+                let execute_res = this.planner && command.commandName === '!goal'
+                    ? this.planner.executorGoalRefused()
+                    : await executeCommand(this, command);
                 const command_name = command.commandName;
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
@@ -376,6 +386,10 @@ export class Agent {
             return command.error;
         }
         this.routeResponse(source, `*${source} used ${command.commandName.substring(1)}*`);
+        // with a planner, a goal from anyone else (ADMIN giving the goal again) is the overall goal: it goes to the
+        // planner, which gives the bot its subgoals with goal commands of its own
+        if (this.planner && command.commandName === '!goal' && source !== PLANNER_SOURCE)
+            return this.planner.setGoal(command.args[0], source);
         // the model does not see a command someone else runs on it. It is told with its next prompt, in the recent
         // behaviors log, or it would not know why it is standing still or has stopped talking
         this.bot.modes.behavior_log += `${source} ran the command ${formatCommand(command)} on you.\n`;

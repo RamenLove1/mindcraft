@@ -9,6 +9,9 @@ export class SelfPrompter {
         this.prompt = '';
         this.idle_time = 0;
         this.cooldown = 2000;
+        // called with 'stopped' (stop(): endGoal, or the bot told to be quiet) or 'no_command' (gave up after
+        // replies without a command). Set by the planner, which then decides what comes next. null: nothing
+        this.on_stopped = null;
     }
 
     start(prompt) {
@@ -64,6 +67,7 @@ export class SelfPrompter {
                     this.agent.openChat(out);
                     console.warn(out);
                     this.state = STOPPED;
+                    this.on_stopped?.('no_command');
                     break;
                 }
             }
@@ -109,11 +113,14 @@ export class SelfPrompter {
     }
 
     async stop(stop_action=true) {
+        const was_active = this.state === ACTIVE;
         this.interrupt = true;
         if (stop_action)
             await this.agent.actions.stop();
         this.stopLoop();
         this.state = STOPPED;
+        if (was_active)
+            this.on_stopped?.('stopped');
     }
 
     shouldInterrupt(is_self_prompt) { // to be called from handleMessage

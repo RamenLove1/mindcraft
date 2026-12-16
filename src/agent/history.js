@@ -36,7 +36,12 @@ export class History {
 
     async summarizeMemories(turns) {
         console.log("Storing memories...");
-        const new_memory = await this.agent.prompter.promptMemSaving(turns.map(({ role, content }) => ({ role, content })));
+        // with a planner, the planner writes the memory; if it cannot, the bot's own model does, as without one
+        let new_memory = null;
+        if (this.agent.planner)
+            new_memory = await this.agent.planner.summarizeExecutor(turns);
+        if (!new_memory)
+            new_memory = await this.agent.prompter.promptMemSaving(turns.map(({ role, content }) => ({ role, content })));
         if (!new_memory || new_memory.trim().length === 0) {
             console.warn('Memory summary came back empty, keeping the old memory.');
             return;

@@ -172,6 +172,12 @@ export class Prompter {
             let self_prompt = !this.agent.self_prompter.isStopped() ? `YOUR CURRENT ASSIGNED GOAL: "${this.agent.self_prompter.prompt}"\n` : '';
             prompt = prompt.replaceAll('$SELF_PROMPT', self_prompt);
         }
+        if (prompt.includes('$PLAN')) {
+            // the planner's plan and advice, with its heading and line break. Empty without a planner, so a template
+            // with $PLAN gives the same prompt as one without it
+            const plan = this.agent.planner ? this.agent.planner.planSection() : '';
+            prompt = prompt.replaceAll('$PLAN', () => plan);
+        }
 
         // check if there are any remaining placeholders with syntax $<word>
         let remaining = prompt.match(/\$[A-Z_]+/g);

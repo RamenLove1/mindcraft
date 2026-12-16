@@ -14,7 +14,7 @@ function splitAtCacheBreak(systemMessage) {
 }
 
 // Append one JSON line per chat request to $USAGE_LOG (if set), for token / cost accounting.
-function logUsage(model, usage, ms, served_model) {
+function logUsage(model, usage, ms, served_model, role) {
     const path = process.env.USAGE_LOG;
     if (!path || !usage) return;
     const line = {
@@ -26,6 +26,7 @@ function logUsage(model, usage, ms, served_model) {
         completion: usage.completion_tokens,
         reasoning: usage.completion_tokens_details?.reasoning_tokens ?? 0,
         ms,
+        ...(role ? { role } : {}), // set on a model used for something else than playing, e.g. the planner
     };
     try { appendFileSync(path, JSON.stringify(line) + '\n'); } catch (e) { console.warn('usage log failed:', e.message); }
 }
@@ -100,7 +101,7 @@ export class GPT {
                 }
                 const t0 = Date.now();
                 let completion = await this.openai.chat.completions.create(pack);
-                logUsage(model, completion.usage, Date.now() - t0, completion.model);
+                logUsage(model, completion.usage, Date.now() - t0, completion.model, this.usage_role);
                 if (completion.choices[0].finish_reason == 'length')
                     throw new Error('Context length exceeded');
                 console.log('Received.');
@@ -182,7 +183,7 @@ export class GPT {
             console.log('Awaiting openai vision response from model', model);
             const t0 = Date.now();
             const completion = await this.openai.chat.completions.create({ model, messages: chat, ...(this.params || {}) });
-            logUsage(model, completion.usage, Date.now() - t0, completion.model);
+            logUsage(model, completion.usage, Date.now() - t0, completion.model, this.usage_role);
             console.log('Received.');
             return completion.choices[0].message.content;
         } catch (err) {
