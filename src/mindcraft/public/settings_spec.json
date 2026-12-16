@@ -46,6 +46,11 @@
         "description": "If set, start self-prompting toward this goal on spawn, as if the bot had run !goal. Empty: off",
         "default": ""
     },
+    "action_timeout_mins": {
+        "type": "number",
+        "description": "Stop a command that runs longer than this many minutes, and tell the model. -1 for no limit",
+        "default": -1
+    },
     "low_level_controls": {
         "type": "boolean",
         "description": "Offer aim, click and holdKeys: a player's mouse and keys, for what no other command can do",

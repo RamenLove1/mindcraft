@@ -168,6 +168,9 @@ export class ActionManager {
 
             // clear bot logs and reset interrupt code
             this.agent.clearBotLogs();
+            // a timeout belongs to the action it stopped: without this, every action after the first timeout was
+            // reported as timed out
+            this.timedout = false;
 
             this.executing = true;
             this.currentActionLabel = actionLabel;
@@ -238,10 +241,15 @@ export class ActionManager {
     }
 
     _startTimeout(TIMEOUT_MINS = 10) {
+        const label = this.currentActionLabel;
         return setTimeout(async () => {
-            console.warn(`Code execution timed out after ${TIMEOUT_MINS} minutes. Attempting force stop.`);
+            // a command is named as such: the model wrote no code for it
+            const message = label.startsWith('action:') && label !== 'action:newAction'
+                ? `The ${label.substring('action:'.length)} command took longer than ${TIMEOUT_MINS} minutes and was stopped.`
+                : `Code execution timed out after ${TIMEOUT_MINS} minutes. Attempting force stop.`;
+            console.warn(message);
             this.timedout = true;
-            this.agent.history.add('system', `Code execution timed out after ${TIMEOUT_MINS} minutes. Attempting force stop.`);
+            this.agent.history.add('system', message);
             await this.stop(); // last attempt to stop
         }, TIMEOUT_MINS * 60 * 1000);
     }

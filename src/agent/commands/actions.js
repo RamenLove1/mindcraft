@@ -17,7 +17,9 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
         const actionFnWithAgent = async () => {
             await actionFn(agent, ...args);
         };
-        const code_return = await agent.actions.runAction(`action:${actionLabel}`, actionFnWithAgent, { timeout, resume });
+        // a command with no time limit of its own gets the setting action_timeout_mins (none by default)
+        const limit = timeout > 0 ? timeout : (settings.action_timeout_mins ?? -1);
+        const code_return = await agent.actions.runAction(`action:${actionLabel}`, actionFnWithAgent, { timeout: limit, resume });
         if (code_return.interrupted && !code_return.timedout)
             return;
         return code_return.message;
