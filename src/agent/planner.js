@@ -1,6 +1,8 @@
 import { getCommand, getCommandDocs, buildCommand } from './commands/index.js';
 import { selectAPI, createModel } from '../models/_model_map.js';
 import { CACHE_BREAK } from '../models/gpt.js';
+import settings from './settings.js';
+import { mkdirSync, writeFileSync } from 'fs';
 
 // The planner: a second model above the one that plays (the executor). Turned on by a "planner" entry in the
 // profile; without it nothing here runs and the agent works as before.
@@ -31,6 +33,7 @@ Your job:
 - Work out how to reach the overall goal, break it into a few large subgoals, and give the executor one subgoal at a time. The executor is capable: on its own it carries out long chains of steps (gathering, crafting, mining, smelting, finding its way) and keeps at it for many minutes, so a subgoal should be a whole stage of the work, not a single step. For scale: going from nothing to an iron pickaxe (wood, a crafting table, wooden and stone tools, iron ore, a furnace, smelting) is one subgoal, not six. Give a smaller subgoal only for a part the executor has failed at. Give each subgoal a condition that shows it is done (for example, items in the inventory).
 - Keep a plan: the remaining subgoals in order, and the facts and advice the executor needs (recipes, amounts, where things are, what has not worked). Rewrite it whenever it turns out to be wrong.
 - Each time you are called, judge from the bot's status, its inventory and the executor's recent conversation how things are going. Keep the current subgoal, replace it (when it is done, wrong, or not working), or declare the overall goal complete. Declare it complete only when the bot's status or inventory shows that it has been reached.
+- You are told how many times you have checked the current subgoal since you gave it. If it has made no clear progress over two or three of your checks, do not just continue it: replace it with the part that is stuck, broken into concrete steps (where to go, which blocks to place or break, in what order), or try another approach.
 - Keep notes of facts you will need later (coordinates of places and resources, amounts, what failed and why). You see your notes and your recent log every time you are called.
 
 You are called when the overall goal is given to you (or given again), when the executor stops working on its subgoal, and when the executor's conversation gets long: then you also summarize its oldest part into the executor's memory, while it keeps working.
@@ -101,6 +104,9 @@ export class Planner {
         this.plan = '';            // plan and advice, shown to the executor
         this.subgoal = null;       // the goal the executor is working on, as given to it
         this.subgoal_id = 0;       // counts every change of subgoal, so events about an old one can be dropped
+        this.subgoal_given_at = 0; // the planner call that gave the current subgoal
+        this.subgoal_checks = 0;   // planner calls about it since then
+        this.subgoal_prompts = 0;  // the executor's prompt count when it was given
         this.done = false;         // declared the overall goal complete
         this.log = [];             // its own log, one entry per call: {n, text}
         this.memory = '';          // summary of the log entries taken out of it
@@ -183,6 +189,7 @@ export class Planner {
         for (let attempt = 1; attempt <= 2 && !out; attempt++) {
             const t0 = Date.now();
             const res = await this.model.sendRequest([], system);
+            this.saveLog(n, attempt, event.kind, system, res);
             out = this.validate(parseJson(res), event);
             console.log(`[planner] call ${n} answered in ${Date.now() - t0} ms${out ? '' : ' (could not be read)'}`);
             if (!out) console.warn('[planner] response:', res);
@@ -239,11 +246,17 @@ export class Planner {
         }
         else if (!this.agent.self_prompter.isActive()) {
             // continue, but the executor has stopped: give it the same subgoal again
-            await this.assign(this.subgoal, false);
+            await this.assign(this.subgoal, false, true);
         }
     }
 
-    async assign(text, interrupt) {
+    // again: the same subgoal given again after the executor stopped, which keeps counting how long it has run
+    async assign(text, interrupt, again = false) {
+        if (!again) {
+            this.subgoal_given_at = this.calls;
+            this.subgoal_checks = 0;
+            this.subgoal_prompts = this.agent.prompts_started ?? 0;
+        }
         this.subgoal = text;
         this.subgoal_id++;
         if (interrupt && this.agent.self_prompter.isActive()) {
@@ -274,6 +287,20 @@ export class Planner {
         }
     }
 
+    // with Mindcraft's log_all_prompts (LOG_ALL), each planner request and reply is kept, like the bot's prompts
+    saveLog(n, attempt, kind, prompt, response) {
+        if (!settings.log_all_prompts) return;
+        try {
+            const dir = `./bots/${this.agent.name}/logs`;
+            mkdirSync(dir, { recursive: true });
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            writeFileSync(`${dir}/planner_${stamp}_call${n}_${attempt}_${kind}.txt`,
+                `[${stamp}] planner call ${n} (${kind}), attempt ${attempt}\nPrompt:\n${prompt}\n\nResponse:\n${response}\n`);
+        } catch (err) {
+            console.warn('[planner] could not save the prompt log:', err.message);
+        }
+    }
+
     // ---- prompts ----
 
     fixedPrompt() {
@@ -296,8 +323,13 @@ export class Planner {
         const chunk = event.chunk ?? [];
         const in_chunk = new Set(chunk);
         const rest = agent.history.turns.filter(t => !in_chunk.has(t));
-        const executor_state = this.subgoal === null ? '' :
-            (agent.self_prompter.isActive() ? ' (the executor is working on it)' : ' (the executor has stopped)');
+        let executor_state = '';
+        if (this.subgoal !== null) {
+            this.subgoal_checks++;
+            executor_state = agent.self_prompter.isActive() ? ' (the executor is working on it)' : ' (the executor has stopped)';
+            executor_state += `\nYou gave it in your call ${this.subgoal_given_at}. This is your check ${this.subgoal_checks} of it ` +
+                `since then, and the executor has responded ${(agent.prompts_started ?? 0) - this.subgoal_prompts} times on it.`;
+        }
 
         const parts = [
             `EVENT: ${event.text}`,
