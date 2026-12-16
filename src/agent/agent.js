@@ -72,6 +72,10 @@ export class Agent {
         // the low-level controls are offered only with the setting low_level_controls (library/low_level.js)
         if (!settings.low_level_controls)
             this.blocked_actions = [...this.blocked_actions, ...LOW_LEVEL_COMMANDS];
+        // with code writing off, hide_disabled_new_action takes newAction out of the command docs too: it is refused
+        // anyway, and the model kept trying it
+        if (settings.hide_disabled_new_action && !settings.allow_insecure_coding)
+            this.blocked_actions = [...this.blocked_actions, '!newAction'];
         blacklistCommands(this.blocked_actions);
 
         console.log(this.name, 'logging into minecraft...');

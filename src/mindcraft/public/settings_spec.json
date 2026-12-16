@@ -51,6 +51,11 @@
         "description": "Stop a command that runs longer than this many minutes, and tell the model. -1 for no limit",
         "default": -1
     },
+    "hide_disabled_new_action": {
+        "type": "boolean",
+        "description": "With code writing off (allow_insecure_coding false), leave newAction out of the command docs and the conversation examples",
+        "default": false
+    },
     "low_level_controls": {
         "type": "boolean",
         "description": "Offer aim, click and holdKeys: a player's mouse and keys, for what no other command can do",

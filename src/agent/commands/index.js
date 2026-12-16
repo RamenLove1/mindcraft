@@ -478,7 +478,12 @@ export function getCommandDocs(agent) {
         if (command.operatorOnly || agent.blocked_actions?.map(withBang).includes(command.name)) {
             continue;
         }
-        docs += withoutBang(command.name) + ': ' + command.description + '\n';
+        let description = command.description;
+        // with newAction left out, the sentence that compares fillBlocks to it goes too. Only newAction: other names
+        // (aim, click) are ordinary words in other descriptions
+        if (agent.blocked_actions?.map(withBang).includes('!newAction'))
+            description = description.replace(/[^.]*\bnewAction\b[^.]*\.\s*/g, '').trim();
+        docs += withoutBang(command.name) + ': ' + description + '\n';
         const params = commandParams(command);
         if (params.length > 0) {
             docs += 'Params:\n';

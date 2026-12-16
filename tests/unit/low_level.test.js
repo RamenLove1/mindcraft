@@ -106,3 +106,11 @@ test('a click at a point beyond reach does nothing and says how far it is', asyn
     assert.ok(!calls.some(c => c[0] === 'placeBlock'));
     assert.match(agent.bot.output, /beyond reach/);
 });
+
+test('with newAction left out, no description mentions it, and other words are left alone', () => {
+    setSettings({ low_level_controls: false });
+    const docs = getCommandDocs({ blocked_actions: ['!newAction', ...LOW_LEVEL_COMMANDS] });
+    assert.doesNotMatch(docs, /newAction/);
+    assert.match(docs, /\nfillBlocks: Fill a box between two corners with one block type, or clear it with "air"\.\n/);
+    assert.match(docs, /\nuseOn: Use \(right click\) the given tool/);
+});

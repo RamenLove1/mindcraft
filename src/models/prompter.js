@@ -104,8 +104,14 @@ export class Prompter {
             this.coding_examples = new Examples(this.embedding_model, settings.num_examples);
             
             // Wait for both examples to load before proceeding
+            // with code writing off, hide_disabled_new_action leaves out the examples that use newAction: they show the
+            // model a command it can not use (six of the 26 default examples, some for building)
+            const uses_new_action = (example) => JSON.stringify(example).includes('newAction');
+            const convo_examples = settings.hide_disabled_new_action && !settings.allow_insecure_coding
+                ? (this.profile.conversation_examples ?? []).filter(example => !uses_new_action(example))
+                : this.profile.conversation_examples;
             await Promise.all([
-                this.convo_examples.load(this.profile.conversation_examples),
+                this.convo_examples.load(convo_examples),
                 this.coding_examples.load(this.profile.coding_examples),
                 this.skill_libary.initSkillLibrary()
             ]).catch(error => {
