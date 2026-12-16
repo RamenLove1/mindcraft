@@ -46,6 +46,11 @@
         "description": "If set, start self-prompting toward this goal on spawn, as if the bot had run !goal. Empty: off",
         "default": ""
     },
+    "low_level_controls": {
+        "type": "boolean",
+        "description": "Offer aim, click and holdKeys: a player's mouse and keys, for what no other command can do",
+        "default": false
+    },
     "only_chat_with": {
         "type": "array",
         "description": "List of agents to only chat with. If empty, the bot will chat publicly",

@@ -1,4 +1,5 @@
 import { getBlockId, getItemId } from "../../utils/mcdata.js";
+import settings from '../settings.js';
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { convertTarget, describeTargetType, TARGET_DOCS, TARGET_FIELDS } from './target.js';
@@ -457,6 +458,11 @@ export function getCommandSpec() {
     }));
 }
 
+const LIMITS_DOCS = 'You can act only through these commands. Most of them are high level: they decide for you where you stand, ' +
+    'where you look and which side of a block you click, and you can not set those yourself. When no command can do what you need, ' +
+    'the low-level controls (aim, click, holdKeys) let you act like a player with a mouse and keys, but they are hard to use well. ' +
+    'What even they can not do, you can not do. Plan your actions with these limits in mind.\n';
+
 export function getCommandDocs(agent) {
     let docs = `\n*COMMAND DOCS\nYou can use the following commands to perform actions and get information about the world.\n` +
         `To use a command, end your response with a code block labeled "command" that holds a JSON object with the command's name and params, like this:\n` +
@@ -465,6 +471,9 @@ export function getCommandDocs(agent) {
         `Only these blocks run commands. Writing a command's name in your message does nothing, so you can mention commands freely, ` +
         `but don't say you are doing something without the block. Never write the old form with an exclamation mark.\n` +
         TARGET_DOCS;
+    // with the low-level controls: what the other commands can not do, and when to use these instead
+    if (settings.low_level_controls)
+        docs += LIMITS_DOCS;
     for (let command of commandList) {
         if (command.operatorOnly || agent.blocked_actions?.map(withBang).includes(command.name)) {
             continue;

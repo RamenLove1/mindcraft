@@ -1,4 +1,5 @@
 import * as skills from '../library/skills.js';
+import * as lowLevel from '../library/low_level.js';
 import settings from '../settings.js';
 import { serverProxy } from '../mindserver_proxy.js';
 import { resolveTarget, findTarget, CHEST, FURNACE, BED, ATTACKED, VILLAGER, USED_ON, DESTINATION, LOOKED_AT, FOLLOWED } from './target.js';
@@ -521,6 +522,51 @@ export const actionsList = [
             const found = findTarget(agent, target, USED_ON);
             if (!found) return;
             await skills.useToolOn(agent.bot, tool_name, '', found);
+        })
+    },
+    // Low-level controls (library/low_level.js): only with the setting low_level_controls, otherwise blocked (agent.js)
+    {
+        name: '!aim',
+        description: 'Low-level control: use it only when no other command can do what you need; it is slow and needs exact coordinates. ' +
+            'Look at a point given in world coordinates (decimals allowed). The block at block coordinates (x, y, z) fills the space from x to x+1, y to y+1 and z to z+1: ' +
+            'its center is (x+0.5, y+0.5, z+0.5), the center of its top face is (x+0.5, y+1, z+0.5), and the center of its north face (toward smaller z) is (x+0.5, y+0.5, z). ' +
+            'Any point works, also one in the air. You keep aiming at the point, even after you move, until you aim again: click and holdKeys turn you to it first. ' +
+            `A click reaches about ${lowLevel.REACH} blocks from your eyes and acts on the first block on the line.`,
+        params: {
+            'x': { type: 'float', description: 'x of the point' },
+            'y': { type: 'float', description: 'y of the point' },
+            'z': { type: 'float', description: 'z of the point' }
+        },
+        perform: runAsAction(async (agent, x, y, z) => {
+            await lowLevel.aim(agent, x, y, z);
+        })
+    },
+    {
+        name: '!click',
+        description: 'Low-level control: use it only when no other command can do what you need; it is slow and needs exact coordinates. ' +
+            'Click with what you hold toward the point you aim at, like a player with a mouse. ' +
+            'right: place the held block on the face you aim at, or use the held item there (a bucket empties or fills, flint and steel lights, an empty hand opens or presses a block); held down, it uses the item (eat, draw a bow). ' +
+            'left: hit the creature you aim at, or break the block you aim at by holding it down long enough. ' +
+            'It says what you clicked with, not what you hit: check the result with the other commands.',
+        params: {
+            'button': { type: 'string', description: '"left" or "right"' },
+            'seconds': { type: 'float', description: 'how long to hold the button: 0 for a single click', domain: [0, 5, '[]'] }
+        },
+        perform: runAsAction(async (agent, button, seconds) => {
+            await lowLevel.click(agent, String(button).trim().toLowerCase(), seconds);
+        })
+    },
+    {
+        name: '!holdKeys',
+        description: 'Low-level control: use it only when no other command can do what you need; it is slow and needs exact coordinates. ' +
+            `Hold movement keys for a time, like a player: ${lowLevel.KEYS.join(', ')}. forward, back, left and right are relative to the way you face. Give one or more, separated by commas. ` +
+            'It says where you are after.',
+        params: {
+            'keys': { type: 'string', description: 'the keys to hold, e.g. "forward, jump"' },
+            'seconds': { type: 'float', description: 'how long to hold them', domain: [0.05, 5, '[]'] }
+        },
+        perform: runAsAction(async (agent, keys, seconds) => {
+            await lowLevel.holdKeys(agent, keys, seconds);
         })
     },
 ];

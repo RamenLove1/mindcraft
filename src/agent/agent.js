@@ -10,6 +10,7 @@ import { containsLegacyCommand, parseLegacyCommand, parseCommandBlock, formatCom
 import { ActionManager } from './action_manager.js';
 import { SelfPrompter } from './self_prompter.js';
 import { Planner, PLANNER_SOURCE } from './planner.js';
+import { LOW_LEVEL_COMMANDS } from './library/low_level.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
@@ -68,6 +69,9 @@ export class Agent {
             save_data = this.history.load();
         }
         this.blocked_actions = settings.blocked_actions;
+        // the low-level controls are offered only with the setting low_level_controls (library/low_level.js)
+        if (!settings.low_level_controls)
+            this.blocked_actions = [...this.blocked_actions, ...LOW_LEVEL_COMMANDS];
         blacklistCommands(this.blocked_actions);
 
         console.log(this.name, 'logging into minecraft...');
