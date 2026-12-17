@@ -71,18 +71,24 @@ function formatTurns(turns) {
     }).join('\n');
 }
 
-// the first JSON object in a reply, with or without a code fence around it
-function parseJson(text) {
+// the first JSON object in a reply, with or without a code fence around it. A reply that ends in a key it never
+// wrote ({..., "plan": "...","} or ,""}) is read without that key: the model sometimes stops there with every
+// field it needed already written (seen 3 times in 6 calls on 2026-12-17)
+export function parseJson(text) {
     if (typeof text !== 'string') return null;
     const start = text.indexOf('{');
     const end = text.lastIndexOf('}');
     if (start < 0 || end <= start) return null;
-    try {
-        const value = JSON.parse(text.slice(start, end + 1));
-        return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
-    } catch {
-        return null;
+    const body = text.slice(start, end + 1);
+    for (const candidate of [body, body.replace(/,\s*"{1,2}\s*}$/, '}')]) {
+        try {
+            const value = JSON.parse(candidate);
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+        } catch {
+            // try the next
+        }
     }
+    return null;
 }
 
 export class Planner {
