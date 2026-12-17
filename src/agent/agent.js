@@ -11,6 +11,7 @@ import { ActionManager } from './action_manager.js';
 import { SelfPrompter } from './self_prompter.js';
 import { Planner, PLANNER_SOURCE } from './planner.js';
 import { LOW_LEVEL_COMMANDS } from './library/low_level.js';
+import { FineWork } from './fine_work.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
@@ -62,6 +63,8 @@ export class Agent {
         this.self_prompter = new SelfPrompter(this);
         // profile "planner": a second model gives this one its goals (planner.js). Without it, null
         this.planner = this.prompter.profile.planner ? new Planner(this, this.prompter.profile.planner) : null;
+        // profile "fine_work": careful tasks with the screen and a mouse and keys (fine_work.js). Without it, null
+        this.fine_work = this.prompter.profile.fine_work ? new FineWork(this, this.prompter.profile.fine_work) : null;
         await this.prompter.initExamples();
 
         let save_data = null;
@@ -69,9 +72,12 @@ export class Agent {
             save_data = this.history.load();
         }
         this.blocked_actions = settings.blocked_actions;
-        // the low-level controls are offered only with the setting low_level_controls (library/low_level.js)
-        if (!settings.low_level_controls)
+        // the low-level controls are offered only with the setting low_level_controls (library/low_level.js). With
+        // fine work they are its actions instead, with the screen: not commands of their own
+        if (!settings.low_level_controls || this.fine_work)
             this.blocked_actions = [...this.blocked_actions, ...LOW_LEVEL_COMMANDS];
+        if (!this.fine_work)
+            this.blocked_actions = [...this.blocked_actions, '!fineWork'];
         // with code writing off, hide_disabled_new_action takes newAction out of the command docs too: it is refused
         // anyway, and the model kept trying it
         if (settings.hide_disabled_new_action && !settings.allow_insecure_coding)

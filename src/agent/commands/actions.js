@@ -526,6 +526,29 @@ export const actionsList = [
             await skills.useToolOn(agent.bot, tool_name, '', found);
         })
     },
+    // Fine work (fine_work.js): only with the profile field fine_work, otherwise blocked (agent.js)
+    {
+        name: '!fineWork',
+        description: 'Do a short careful task in fine work: for work where the exact spot and what is around it matter, ' +
+            'such as placing a liquid at an exact spot, placing or breaking single blocks next to things that must not be harmed, or building a small exact shape. ' +
+            'In fine work you see the screen and act like a player with a mouse and keys (look at a point, click, hold keys, take an item in hand), ' +
+            'checking each step on the screen. Get within about 4 blocks of the spot first with the other commands, and have the items you need. ' +
+            'It ends when the task is done or given up, or after a number of steps, and tells you what happened. Not for gathering, crafting or travel.',
+        params: {
+            'task': { type: 'string', description: 'What to do, with exact coordinates where you know them.' },
+            'done_when': { type: 'string', description: 'How to tell the task is done.' },
+            'notes': { type: 'string', description: 'Facts that help, like where water or lava is.', optional: true, default: '' }
+        },
+        perform: async function (agent, task, done_when, notes) {
+            const fine = agent.fine_work;
+            const limit = fine.max_minutes + 1; // its own limit ends it first; this one is only a guard
+            const code_return = await agent.actions.runAction('action:fineWork',
+                async () => { await fine.run(task, done_when, notes); }, { timeout: limit });
+            if (code_return.interrupted && !code_return.timedout)
+                return;
+            return code_return.message;
+        }
+    },
     // Low-level controls (library/low_level.js): only with the setting low_level_controls, otherwise blocked (agent.js)
     {
         name: '!aim',

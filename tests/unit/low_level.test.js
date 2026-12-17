@@ -4,7 +4,8 @@ import { Vec3 } from 'vec3';
 import { setSettings } from '../../src/agent/settings.js';
 import { getCommandDocs, buildCommand } from '../../src/agent/commands/index.js';
 import { useVersion } from '../../src/utils/mcdata.js';
-import { parseKeys, aim, click, holdKeys, LOW_LEVEL_COMMANDS } from '../../src/agent/library/low_level.js';
+import { parseKeys, aim, click, holdKeys, selectBlock, describeSelection, liquidOnLine, describeLiquid, FACE_NAMES, LOW_LEVEL_COMMANDS } from '../../src/agent/library/low_level.js';
+import { parseAction, FineWork } from '../../src/agent/fine_work.js';
 
 useVersion('1.21.1');
 after(() => setSettings({}));
@@ -35,25 +36,38 @@ test('the params are checked: seconds within 0 to 5', () => {
     assert.deepEqual(buildCommand('!aim', { x: 1.5, y: 64, z: -2.25 }).args, [1.5, 64, -2.25]);
 });
 
-// a bot that records what it is asked to do
-function fakeAgent({ item = 'cobblestone', block = { position: new Vec3(0, 63, 0), face: 1, intersect: new Vec3(0.5, 64, 0.5), name: 'stone' } } = {}) {
+// a bot in a small world that records what it is asked to do. blocks: {"x,y,z": {name, shapes?, props?}}
+const STONE = { name: 'stone', shapes: [[0, 0, 0, 1, 1, 1]] };
+function fakeAgent({ item = 'cobblestone', blocks = { '0,63,0': STONE }, at = new Vec3(0.5, 64, 2.5) } = {}) {
     const calls = [];
+    const blockAt = (pos) => {
+        const b = blocks[`${Math.floor(pos.x)},${Math.floor(pos.y)},${Math.floor(pos.z)}`] ?? { name: 'air', shapes: [] };
+        return { ...b, shapes: b.shapes ?? [], position: new Vec3(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z)), getProperties: () => b.props ?? {} };
+    };
     const bot = {
         output: '',
         interrupt_code: false,
         heldItem: item ? { name: item } : null,
         registry: { blocksByName: { cobblestone: {}, stone: {}, water: {} } },
-        entity: { position: new Vec3(0, 64, 2) },
-        lookAt: async (point) => { calls.push(['lookAt', point.x, point.y, point.z]); },
-        blockAtCursor: () => block,
+        entity: { position: at, eyeHeight: 1.62, yaw: 0, pitch: 0 },
+        blockAt,
+        // as Mineflayer: yaw 0 looks north (-z), pitch up is positive
+        lookAt: async (point) => {
+            calls.push(['lookAt', point.x, point.y, point.z]);
+            const d = point.minus(bot.entity.position.offset(0, 1.62, 0));
+            bot.entity.yaw = Math.atan2(-d.x, -d.z);
+            bot.entity.pitch = Math.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z));
+        },
         entityAtCursor: () => null,
-        placeBlock: async (ref, face) => { calls.push(['placeBlock', ref.position.toString(), face.toString()]); },
+        _placeBlockWithOptions: async (ref, face, options) => {
+            calls.push(['place', ref.position.toString(), face.toString(), options.delta.toString(), options.forceLook]);
+        },
         activateItem: () => { calls.push(['activateItem']); },
         deactivateItem: () => { calls.push(['deactivateItem']); },
         activateBlock: async (ref, face) => { calls.push(['activateBlock', face.toString()]); },
         canDigBlock: () => true,
         digTime: () => 1000,
-        dig: async () => { calls.push(['dig']); },
+        dig: async (block, forceLook, face) => { calls.push(['dig', block.position.toString(), face.toString()]); },
         stopDigging: () => {},
         swingArm: () => { calls.push(['swingArm']); },
         setControlState: (key, on) => { calls.push(['control', key, on]); },
@@ -61,33 +75,61 @@ function fakeAgent({ item = 'cobblestone', block = { position: new Vec3(0, 63, 0
     return { agent: { bot }, calls };
 }
 
-test('a right click with a block places it on the face aimed at, after turning to the aim again', async () => {
+test('a right click with a block places it at the exact point aimed at, after turning to the aim again', async () => {
     const { agent, calls } = fakeAgent();
-    await aim(agent, 0.5, 64, 0.5);
+    await aim(agent, 0.25, 64, 0.75);
     calls.length = 0;
     await click(agent, 'right', 0);
-    assert.deepEqual(calls[0], ['lookAt', 0.5, 64, 0.5]);
-    assert.deepEqual(calls[1], ['placeBlock', '(0, 63, 0)', '(0, 1, 0)']);
+    assert.deepEqual(calls[0], ['lookAt', 0.25, 64, 0.75]);
+    const place = calls.find(c => c[0] === 'place');
+    assert.equal(place[1], '(0, 63, 0)');
+    assert.equal(place[2], '(0, 1, 0)');
+    const delta = place[3].slice(1, -1).split(',').map(Number); // the point on the block, not the face's center
+    assert.ok(Math.abs(delta[0] - 0.25) < 1e-6 && Math.abs(delta[1] - 1) < 1e-6 && Math.abs(delta[2] - 0.75) < 1e-6);
+    assert.equal(place[4], 'ignore');
     assert.match(agent.bot.output, /Right-clicked, holding cobblestone\./);
-    assert.doesNotMatch(agent.bot.output, /stone at|63/); // what was hit is not told
+    assert.doesNotMatch(agent.bot.output, /stone at|63/); // as a command, what was hit is not told
 });
 
 test('a right click with a bucket uses it; with flint and steel it is used on the block', async () => {
     let { agent, calls } = fakeAgent({ item: 'lava_bucket' });
+    await aim(agent, 0.5, 64, 0.5);
     await click(agent, 'right', 0);
     assert.ok(calls.some(c => c[0] === 'activateItem'));
     ({ agent, calls } = fakeAgent({ item: 'flint_and_steel' }));
+    await aim(agent, 0.5, 64, 0.5);
     await click(agent, 'right', 0);
     assert.deepEqual(calls.find(c => c[0] === 'activateBlock'), ['activateBlock', '(0, 1, 0)']);
 });
 
-test('a held left click digs; a single one only swings at a block that takes time to break', async () => {
-    let { agent, calls } = fakeAgent({ item: 'stone_pickaxe' });
+test('a held left click digs the face aimed at; a single one only swings at a block that takes time to break', async () => {
+    let { agent, calls } = fakeAgent({ item: 'stone_pickaxe', blocks: { '0,64,0': STONE }, at: new Vec3(0.5, 64, 2.5) });
+    await aim(agent, 0.5, 64.5, 1); // the south face of the block in front, at eye level
     await click(agent, 'left', 1.5);
-    assert.ok(calls.some(c => c[0] === 'dig'));
+    assert.deepEqual(calls.find(c => c[0] === 'dig'), ['dig', '(0, 64, 0)', '(0, 0, 1)']);
     ({ agent, calls } = fakeAgent({ item: 'stone_pickaxe' }));
+    await aim(agent, 0.5, 64, 0.5);
     await click(agent, 'left', 0);
     assert.ok(calls.some(c => c[0] === 'swingArm') && !calls.some(c => c[0] === 'dig'));
+});
+
+test('the block a click acts on is the one the game outlines: crops yes, liquids no, and the face the ray meets', async () => {
+    const wheat = { name: 'wheat', shapes: [], props: { age: 7 } };
+    const farmland = { name: 'farmland', shapes: [[0, 0, 0, 1, 15 / 16, 1]], props: { moisture: 7 } };
+    let { agent } = fakeAgent({ blocks: { '0,63,0': farmland, '0,64,0': wheat } });
+    await aim(agent, 0.5, 64.5, 0.5);
+    let sel = selectBlock(agent.bot);
+    assert.equal(sel.block.name, 'wheat');
+    assert.match(describeSelection(sel), /^wheat age=7 at \(0, 64, 0\), (south|top) face/);
+    ({ agent } = fakeAgent({ blocks: { '0,63,0': farmland, '0,64,0': { name: 'water', shapes: [] } } }));
+    await aim(agent, 0.5, 63.9, 0.5);
+    sel = selectBlock(agent.bot);
+    assert.equal(sel.block.name, 'farmland'); // through the water
+    assert.equal(FACE_NAMES[sel.face], 'top');
+    ({ agent } = fakeAgent({ blocks: { '0,64,-6': STONE } }));
+    await aim(agent, 0.5, 64.5, -6);
+    assert.equal(selectBlock(agent.bot), null); // 8 blocks away: beyond reach
+    assert.match(describeSelection(null), /nothing within reach/);
 });
 
 test('holdKeys presses the keys for the time and lets them go', async () => {
@@ -95,7 +137,7 @@ test('holdKeys presses the keys for the time and lets them go', async () => {
     await holdKeys(agent, 'forward, jump', 0.05);
     const controls = calls.filter(c => c[0] === 'control');
     assert.deepEqual(controls, [['control', 'forward', true], ['control', 'jump', true], ['control', 'forward', false], ['control', 'jump', false]]);
-    assert.match(agent.bot.output, /Held forward, jump for 0.05 s\. Now at \(0, 64, 2\)\./);
+    assert.match(agent.bot.output, /Held forward, jump for 0.05 s\. Now at \(0.5, 64, 2.5\)\./);
 });
 
 test('a click at a point beyond reach does nothing and says how far it is', async () => {
@@ -103,7 +145,7 @@ test('a click at a point beyond reach does nothing and says how far it is', asyn
     await aim(agent, 0.5, 64, 12.5);
     calls.length = 0;
     await click(agent, 'right', 0);
-    assert.ok(!calls.some(c => c[0] === 'placeBlock'));
+    assert.ok(!calls.some(c => c[0] === 'place'));
     assert.match(agent.bot.output, /beyond reach/);
 });
 
@@ -113,4 +155,44 @@ test('with newAction left out, no description mentions it, and other words are l
     assert.doesNotMatch(docs, /newAction/);
     assert.match(docs, /\nfillBlocks: Fill a box between two corners with one block type, or clear it with "air"\.\n/);
     assert.match(docs, /\nuseOn: Use \(right click\) the given tool/);
+});
+
+test('fine work reads one action from the reply, and says what is wrong with a bad one', () => {
+    assert.deepEqual(parseAction('The lava pool is in front.\n{"action": "look", "x": 1.5, "y": "64", "z": -2}'), { action: 'look', x: 1.5, y: 64, z: -2 });
+    assert.deepEqual(parseAction('{"action": "click", "button": "right", "seconds": 9}'), { action: 'click', button: 'right', seconds: 5 });
+    assert.deepEqual(parseAction('{"action": "keys", "keys": "Forward", "seconds": 0.01}'), { action: 'keys', keys: 'forward', seconds: 0.05 });
+    assert.deepEqual(parseAction('{"action": "done", "summary": "obsidian at (1, 2, 3)"}'), { action: 'done', summary: 'obsidian at (1, 2, 3)' });
+    assert.match(parseAction('I will look down.').error, /no JSON action/);
+    assert.match(parseAction('{"action": "fly"}').error, /Unknown action "fly"/);
+    assert.match(parseAction('{"action": "click", "button": "middle"}').error, /left" or "right/);
+    assert.match(parseAction('{"action": "look", "x": 1}').error, /numbers x, y and z/);
+});
+
+test('fine work reports the blocks an action changed, nearest first', () => {
+    const before = new Map([['0,64,0', 'air'], ['1,64,0', 'water[level=0]'], ['5,64,0', 'stone']]);
+    const after = new Map([['0,64,0', 'lava[level=0]'], ['1,64,0', 'water[level=0]'], ['5,64,0', 'cobblestone']]);
+    const text = FineWork.prototype.changes(before, after, new Vec3(0, 64, 0));
+    assert.equal(text, 'Blocks that changed nearby: (0, 64, 0) air -> lava[level=0]; (5, 64, 0) stone -> cobblestone.');
+    assert.equal(FineWork.prototype.changes(before, before, new Vec3(0, 64, 0)), 'No block nearby changed.');
+});
+
+test('with fine work, the docs offer fineWork and its note on the limits, and not the low-level controls', () => {
+    setSettings({ low_level_controls: true });
+    const docs = getCommandDocs({ blocked_actions: [...LOW_LEVEL_COMMANDS], fine_work: {} });
+    assert.match(docs, /\nfineWork: Do a short careful task in fine work/);
+    assert.match(docs, /use fineWork: you then see the screen/);
+    assert.doesNotMatch(docs, /Low-level control/);
+    assert.deepEqual(buildCommand('!fineWork', { task: 'put lava at (1, 2, 3)', done_when: 'lava there' }).args, ['put lava at (1, 2, 3)', 'lava there', '']);
+});
+
+test('fine work tells the first liquid on the line of sight, which the outline passes through', async () => {
+    const { agent } = fakeAgent({ blocks: { '0,63,0': STONE, '0,64,0': { name: 'water', shapes: [], props: { level: 0 } } } });
+    await aim(agent, 0.5, 64, 0.5);
+    assert.equal(selectBlock(agent.bot).block.name, 'stone');
+    const liquid = liquidOnLine(agent.bot);
+    assert.ok(liquid.source && liquid.block.name === 'water');
+    assert.match(describeLiquid(liquid), /^water source at \(0, 64, 0\)/);
+    const dry = fakeAgent();
+    await aim(dry.agent, 0.5, 64, 0.5);
+    assert.equal(liquidOnLine(dry.agent.bot), null);
 });

@@ -462,6 +462,11 @@ const LIMITS_DOCS = 'You can act only through these commands. Most of them are h
     'where you look and which side of a block you click, and you can not set those yourself. When no command can do what you need, ' +
     'the low-level controls (aim, click, holdKeys) let you act like a player with a mouse and keys, but they are hard to use well. ' +
     'What even they can not do, you can not do. Plan your actions with these limits in mind.\n';
+// the same, with fine work (fine_work.js) in place of the low-level controls
+const LIMITS_DOCS_FINE_WORK = 'You can act only through these commands. Most of them are high level: they decide for you where you stand, ' +
+    'where you look and which side of a block you click, and you can not set those yourself. When the exact spot and what is around it matter, ' +
+    'or no command can do what you need, use fineWork: you then see the screen and act like a player with a mouse and keys, step by step. ' +
+    'What even that can not do, you can not do. Plan your actions with these limits in mind.\n';
 
 export function getCommandDocs(agent) {
     let docs = `\n*COMMAND DOCS\nYou can use the following commands to perform actions and get information about the world.\n` +
@@ -472,7 +477,9 @@ export function getCommandDocs(agent) {
         `but don't say you are doing something without the block. Never write the old form with an exclamation mark.\n` +
         TARGET_DOCS;
     // with the low-level controls: what the other commands can not do, and when to use these instead
-    if (settings.low_level_controls)
+    if (agent.fine_work)
+        docs += LIMITS_DOCS_FINE_WORK;
+    else if (settings.low_level_controls)
         docs += LIMITS_DOCS;
     for (let command of commandList) {
         if (command.operatorOnly || agent.blocked_actions?.map(withBang).includes(command.name)) {

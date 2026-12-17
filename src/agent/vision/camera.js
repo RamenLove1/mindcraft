@@ -82,15 +82,35 @@ export class Camera extends EventEmitter {
     /**
      * Renders what the bot sees.
      * @param {number} quality - JPEG quality, 0 to 1.
+     * @param {{crosshair?: boolean, outline?: number[]}} [overlay] - draw the crosshair, and the game's thin dark
+     *   outline around a box [x0, y0, z0, x1, y1, z1] in world coordinates (the block a click would act on).
      * @returns {Promise<Buffer>} the picture as a JPEG.
      */
-    async render(quality = 1) {
-        const center = new Vec3(this.bot.entity.position.x, this.bot.entity.position.y+this.bot.entity.height, this.bot.entity.position.z);
-        this.viewer.camera.position.set(center.x, center.y, center.z);
-        await this.worldView.updatePosition(center);
-        this.viewer.setFirstPersonCamera(this.bot.entity.position, this.bot.entity.yaw, this.bot.entity.pitch);
+    async render(quality = 1, overlay = {}) {
+        // from the eyes (1.62 above the feet standing, as Mineflayer and the game have it), so the middle of the
+        // picture is where the bot looks. The viewer's own first-person camera would glide there over 50 ms
+        const eye = this.bot.entity.position.offset(0, this.bot.entity.eyeHeight ?? 1.62, 0);
+        await this.worldView.updatePosition(eye);
+        this.viewer.setFirstPersonCamera(null, this.bot.entity.yaw, this.bot.entity.pitch);
         this.viewer.update();
+        this.viewer.camera.position.set(eye.x, eye.y, eye.z);
+        let outline = null;
+        if (overlay.outline) {
+            const [x0, y0, z0, x1, y1, z1] = overlay.outline;
+            const e = 0.002; // just outside the faces, as the game draws it
+            outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(x1 - x0 + 2 * e, y1 - y0 + 2 * e, z1 - z0 + 2 * e)),
+                new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.8 }));
+            outline.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+            this.viewer.scene.add(outline);
+        }
         this.renderer.render(this.viewer.scene, this.viewer.camera);
+        if (outline) {
+            this.viewer.scene.remove(outline);
+            outline.geometry.dispose();
+            outline.material.dispose();
+        }
+        if (overlay.crosshair)
+            this._drawCrosshair();
 
         const imageStream = this.canvas.createJPEGStream({
             bufsize: 4096,
@@ -98,6 +118,22 @@ export class Camera extends EventEmitter {
             progressive: false
         });
         return await getBufferFromStream(imageStream);
+    }
+
+    // a white cross with a dark edge in the middle, drawn over the picture
+    _drawCrosshair() {
+        if (!this.hud) {
+            const scene = new THREE.Scene();
+            const cam = new THREE.OrthographicCamera(-this.width / 2, this.width / 2, this.height / 2, -this.height / 2, -1, 1);
+            const bar = (w, h, color) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color }));
+            scene.add(bar(24, 5, 0x202020), bar(5, 24, 0x202020), bar(20, 2, 0xffffff), bar(2, 20, 0xffffff));
+            this.hud = { scene, cam };
+        }
+        const autoClear = this.renderer.autoClear;
+        this.renderer.autoClear = false;
+        this.renderer.clearDepth();
+        this.renderer.render(this.hud.scene, this.hud.cam);
+        this.renderer.autoClear = autoClear;
     }
 
     async capture() {

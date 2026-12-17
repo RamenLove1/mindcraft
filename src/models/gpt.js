@@ -192,6 +192,19 @@ export class GPT {
         }
     }
 
+    /**
+     * Sends ready-made chat messages as they are (a content may be a list of text and image parts), over
+     * chat.completions, and returns the reply's text. For callers that build their own messages, like fine work.
+     * Throws when the request fails.
+     */
+    async sendChat(messages) {
+        const model = this.model_name || "gpt-5.4-mini";
+        const t0 = Date.now();
+        const completion = await this.openai.chat.completions.create({ model, messages, ...(this.params || {}) });
+        logUsage(model, completion.usage, Date.now() - t0, completion.model, this.usage_role);
+        return completion.choices[0].message.content ?? '';
+    }
+
     async embed(text) {
         if (text.length > 8191)
             text = text.slice(0, 8191);
