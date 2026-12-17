@@ -30,9 +30,10 @@ test('the command docs have the low-level controls and the note on what the othe
     assert.doesNotMatch(docs, /You can act only through these commands/);
 });
 
-test('the params are checked: seconds within 0 to 5', () => {
+test('the params are checked: seconds within 0 to 10', () => {
     assert.equal(buildCommand('!click', { button: 'right', seconds: 0 }).error, undefined);
-    assert.match(buildCommand('!click', { button: 'right', seconds: 9 }).error, /must be in \[0, 5\]/);
+    assert.equal(buildCommand('!click', { button: 'left', seconds: 9 }).error, undefined); // stone by hand needs 7.5
+    assert.match(buildCommand('!click', { button: 'right', seconds: 12 }).error, /must be in \[0, 10\]/);
     assert.deepEqual(buildCommand('!aim', { x: 1.5, y: 64, z: -2.25 }).args, [1.5, 64, -2.25]);
 });
 
@@ -159,7 +160,7 @@ test('with newAction left out, no description mentions it, and other words are l
 
 test('fine work reads one action from the reply, and says what is wrong with a bad one', () => {
     assert.deepEqual(parseAction('The lava pool is in front.\n{"action": "look", "x": 1.5, "y": "64", "z": -2}'), { action: 'look', x: 1.5, y: 64, z: -2 });
-    assert.deepEqual(parseAction('{"action": "click", "button": "right", "seconds": 9}'), { action: 'click', button: 'right', seconds: 5 });
+    assert.deepEqual(parseAction('{"action": "click", "button": "right", "seconds": 15}'), { action: 'click', button: 'right', seconds: 10 });
     assert.deepEqual(parseAction('{"action": "keys", "keys": "Forward", "seconds": 0.01}'), { action: 'keys', keys: 'forward', seconds: 0.05 });
     assert.deepEqual(parseAction('{"action": "done", "summary": "obsidian at (1, 2, 3)"}'), { action: 'done', summary: 'obsidian at (1, 2, 3)' });
     assert.match(parseAction('I will look down.').error, /no JSON action/);
@@ -195,4 +196,36 @@ test('fine work tells the first liquid on the line of sight, which the outline p
     const dry = fakeAgent();
     await aim(dry.agent, 0.5, 64, 0.5);
     assert.equal(liquidOnLine(dry.agent.bot), null);
+});
+
+test('a dig that runs out of time says the block did not break and how long it takes; one that breaks says so', async () => {
+    let { agent } = fakeAgent({ item: 'nothing' });
+    agent.bot.heldItem = null;
+    agent.bot.digTime = () => 7500;
+    agent.bot.dig = () => new Promise((resolve, reject) => { agent.bot.stopDigging = () => reject(new Error('stopped')); });
+    await aim(agent, 0.5, 64, 0.5);
+    await click(agent, 'left', 0.05);
+    assert.match(agent.bot.output, /The block did not break: with nothing it takes about 7.5 s, and the progress is lost when you let go\./);
+    ({ agent } = fakeAgent({ item: 'stone_pickaxe' }));
+    await aim(agent, 0.5, 64, 0.5);
+    await click(agent, 'left', 2);
+    assert.match(agent.bot.output, /The block broke after [\d.]+ s\./);
+    ({ agent } = fakeAgent({ item: 'stone_pickaxe' }));
+    await aim(agent, 0.5, 64, 0.5);
+    await click(agent, 'left', 0);
+    assert.match(agent.bot.output, /A single click does not break the block: hold the button; with stone_pickaxe it takes about 1 s\./);
+});
+
+test('fine work reports what a click changed in the inventory', async () => {
+    const { inventoryChange } = await import('../../src/agent/fine_work.js');
+    assert.equal(inventoryChange({ bucket: 16 }, { bucket: 15, water_bucket: 1 }), 'Inventory: bucket -1, water_bucket +1.');
+    assert.equal(inventoryChange({ bucket: 2 }, { bucket: 2 }), 'Inventory unchanged.');
+});
+
+test('fine work keeps each action\'s intent and a plan the model can change', async () => {
+    const { parseStep } = await import('../../src/agent/fine_work.js');
+    assert.deepEqual(parseStep('Lava first.\n{"action": "hold", "item": "bucket", "intent": "step 1: get lava", "plan": "1. get lava 2. place it"}'),
+        { action: 'hold', item: 'bucket', intent: 'step 1: get lava', plan: '1. get lava 2. place it' });
+    assert.deepEqual(parseStep('{"action": "look", "x": 1, "y": 2, "z": 3}'), { action: 'look', x: 1, y: 2, z: 3, intent: '(no intent given)' });
+    assert.match(parseStep('{"action": "fly", "intent": "x"}').error, /Unknown action/);
 });

@@ -12,6 +12,7 @@ import { log } from './skills.js';
 export const LOW_LEVEL_COMMANDS = ['!aim', '!click', '!holdKeys'];
 export const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'sneak', 'sprint'];
 export const REACH = 4.5; // how far a player's click reaches in survival
+export const MAX_HOLD = 10; // the longest a button can be held, in seconds: stone by hand takes 7.5
 
 // Mineflayer's face numbers of a ray hit, as the direction out of the face
 const FACES = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)];
@@ -217,6 +218,7 @@ export async function click(agent, button, seconds) {
     const sel = selectBlock(bot);
     const block = sel?.block;
     const hold = seconds > 0;
+    let note = ''; // what a player would see of the dig: it broke, or how far it got (the cracks)
     try {
         if (button === 'right') {
             // as a player's right click: a bucket, or holding down (eat, draw a bow), uses the item; a block item is
@@ -246,20 +248,30 @@ export async function click(agent, button, seconds) {
                 await bot.attack(entity);
             }
             else if (block && bot.canDigBlock(block) && (hold || bot.digTime(block) === 0)) {
+                const needs = bot.digTime(block) / 1000;
+                const drops = block.canHarvest?.(bot.heldItem?.type ?? null) ?? true;
+                const start = Date.now();
+                let broke = false;
                 const timer = setTimeout(() => bot.stopDigging(), seconds * 1000);
                 try {
                     // the face aimed at (Mineflayer sends it only with a look, so the look snaps to that face's
                     // center; the aim is restored after)
                     await bot.dig(block, true, sel.faceVector);
+                    broke = true;
                 } catch {
                     // stopped before it broke: the time ran out
                 } finally {
                     clearTimeout(timer);
                     await turnToAim(agent);
                 }
+                note = broke
+                    ? ` The block broke after ${fmt((Date.now() - start) / 1000)} s${drops ? '' : `, and dropped nothing (it needs another tool than ${item})`}.`
+                    : ` The block did not break: with ${item} it takes about ${fmt(needs)} s, and the progress is lost when you let go.`;
             }
             else {
                 bot.swingArm();
+                if (block && !hold && bot.canDigBlock(block) && bot.digTime(block) > 0)
+                    note = ` A single click does not break the block: hold the button; with ${item} it takes about ${fmt(bot.digTime(block) / 1000)} s.`;
             }
         }
     } catch (err) {
@@ -267,7 +279,7 @@ export async function click(agent, button, seconds) {
         return false;
     }
     const now = held(bot);
-    log(bot, `${button === 'right' ? 'Right' : 'Left'}-clicked${hold ? ` and held for ${seconds} s` : ''}, holding ${item}` +
-        (now !== item ? `; now holding ${now}.` : '.'));
+    log(bot, `${button === 'right' ? 'Right' : 'Left'}-clicked${hold ? ` and held up to ${seconds} s` : ''}, holding ${item}` +
+        (now !== item ? `; now holding ${now}.` : '.') + note);
     return true;
 }

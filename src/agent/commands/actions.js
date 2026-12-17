@@ -575,7 +575,7 @@ export const actionsList = [
             'It says what you clicked with, not what you hit: check the result with the other commands.',
         params: {
             'button': { type: 'string', description: '"left" or "right"' },
-            'seconds': { type: 'float', description: 'how long to hold the button: 0 for a single click', domain: [0, 5, '[]'] }
+            'seconds': { type: 'float', description: `how long to hold the button: 0 for a single click. Breaking a block takes time (stone by hand about 7.5 s), up to ${lowLevel.MAX_HOLD}`, domain: [0, lowLevel.MAX_HOLD, '[]'] }
         },
         perform: runAsAction(async (agent, button, seconds) => {
             await lowLevel.click(agent, String(button).trim().toLowerCase(), seconds);
